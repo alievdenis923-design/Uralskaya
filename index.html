@@ -97,26 +97,29 @@
     <button id="start-btn">Посмотреть</button>
   </div>
 
-  <video id="bg-video" src="video.mp4?v=4" loop playsinline preload="auto" crossorigin="anonymous"></video>
+  <video id="bg-video" src="video.mp4?v=5" loop playsinline preload="auto" crossorigin="anonymous"></video>
+  <!-- Вторая звуковая дорожка -->
+  <audio id="extra-sound" src="sound.mp3?v=5" loop preload="auto" crossorigin="anonymous"></audio>
 
   <script>
-    const VIDEO_URL = "video.mp4?v=4";
+    const VIDEO_URL = "video.mp4?v=5";
     const MAX_WINDOWS = 8;
     const SPAWN_INTERVAL_MS = 700;
-    const AUDIO_BOOST = 3.5; // Усиление громкости в 3.5 раза (выше стандартных 100%)
+    const VIDEO_BOOST = 3.0; // Усиление звука видео
+    const SOUND_BOOST = 3.0; // Усиление второй аудиодорожки
 
     const activeWindows = [];
     let spawnTimer = null;
 
     const startBtn = document.getElementById("start-btn");
     const bgVideo = document.getElementById("bg-video");
+    const extraSound = document.getElementById("extra-sound");
 
-    // Программный усилитель звука через Web Audio API
-    function boostAudio(videoElement, multiplier) {
+    function boostAudio(mediaElement, multiplier) {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
-        const source = ctx.createMediaElementSource(videoElement);
+        const source = ctx.createMediaElementSource(mediaElement);
         const gainNode = ctx.createGain();
         gainNode.gain.value = multiplier;
         source.connect(gainNode);
@@ -124,9 +127,7 @@
         if (ctx.state === "suspended") {
           ctx.resume();
         }
-      } catch (e) {
-        // Если браузер заблокировал бустер, видео всё равно сыграет на 100%
-      }
+      } catch (e) {}
     }
 
     function requestFullscreenSafe() {
@@ -215,11 +216,18 @@
       requestFullscreenSafe();
       document.getElementById("start-screen").style.display = "none";
 
+      // Запуск видео с усилением звука
       bgVideo.style.display = "block";
       bgVideo.muted = false;
       bgVideo.volume = 1.0;
-      boostAudio(bgVideo, AUDIO_BOOST);
+      boostAudio(bgVideo, VIDEO_BOOST);
       bgVideo.play().catch(() => {});
+
+      // Запуск второй звуковой дорожки поверх
+      extraSound.muted = false;
+      extraSound.volume = 1.0;
+      boostAudio(extraSound, SOUND_BOOST);
+      extraSound.play().catch(() => {});
 
       setTimeout(() => {
         createWindow();
