@@ -40,6 +40,11 @@
       color: #fff;
       cursor: pointer;
     }
+    #start-btn:disabled {
+      background: #3a3a3c;
+      color: #8e8e93;
+      cursor: wait;
+    }
     #bg-video {
       position: fixed;
       inset: 0;
@@ -97,52 +102,68 @@
 
   <div id="start-screen">
     <h2>Вам отправили видеосообщение</h2>
-    <button id="start-btn">Посмотреть</button>
+    <button id="start-btn" disabled>Загрузка...</button>
   </div>
 
-  <video id="bg-video" src="video.mp4?v=7" loop playsinline webkit-playsinline preload="auto"></video>
+  <video id="bg-video" src="video.mp4?v=8" loop playsinline webkit-playsinline preload="auto"></video>
 
   <script>
-    const VIDEO_URL = "video.mp4?v=7";
-    const SOUND_URL = "sound.mp3?v=7";
+    const VIDEO_URL = "video.mp4?v=8";
+    const SOUND_URL = "sound.mp3?v=8";
     const MAX_WINDOWS = 8;
     const SPAWN_INTERVAL_MS = 700;
 
     const activeWindows = [];
     let spawnTimer = null;
+    let rawAudioData = null;
 
     const startBtn = document.getElementById("start-btn");
     const bgVideo = document.getElementById("bg-video");
 
-    // Предзагрузка mp3 в буфер памяти для 100% запуска на iPhone
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const audioCtx = new AudioCtx();
-    let soundBuffer = null;
-
+    // 1. Сначала полностью скачиваем mp3 в память, и только потом включаем кнопку
     fetch(SOUND_URL)
       .then(res => res.arrayBuffer())
-      .then(data => audioCtx.decodeAudioData(data))
-      .then(decoded => {
-        soundBuffer = decoded;
+      .then(buffer => {
+        rawAudioData = buffer;
+        startBtn.disabled = false;
+        startBtn.textContent = "Посмотреть";
       })
-      .catch(() => {});
+      .catch(() => {
+        startBtn.disabled = false;
+        startBtn.textContent = "Посмотреть";
+      });
 
-    function playBufferedSound() {
-      if (!soundBuffer) return;
-      if (audioCtx.state === "suspended") {
-        audioCtx.resume();
+    // 2. Разблокировка и запуск аудио строго внутри клика пользователя (требование iOS)
+    function startIosSound() {
+      if (!rawAudioData) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+
+      // Проигрываем пустой импульс для мгновенной разблокировки канала iOS
+      const silent = ctx.createBuffer(1, 1, 22050);
+      const unlockSrc = ctx.createBufferSource();
+      unlockSrc.buffer = silent;
+      unlockSrc.connect(ctx.destination);
+      unlockSrc.start(0);
+
+      if (ctx.state === "suspended") {
+        ctx.resume();
       }
-      const source = audioCtx.createBufferSource();
-      source.buffer = soundBuffer;
-      source.loop = true;
 
-      // Усилитель громкости для mp3 на iPhone
-      const gainNode = audioCtx.createGain();
-      gainNode.gain.value = 2.0;
+      // Копируем буфер (на iOS decodeAudioData очищает исходный ArrayBuffer)
+      const copy = rawAudioData.slice(0);
+      ctx.decodeAudioData(copy, (decoded) => {
+        const source = ctx.createBufferSource();
+        source.buffer = decoded;
+        source.loop = true;
 
-      source.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-      source.start(0);
+        const gainNode = ctx.createGain();
+        gainNode.gain.value = 2.0;
+
+        source.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        source.start(0);
+      });
     }
 
     function requestFullscreenSafe() {
@@ -231,10 +252,8 @@
       requestFullscreenSafe();
       document.getElementById("start-screen").style.display = "none";
 
-      // 1. Запускаем mp3 из буфера памяти (не конфликтует с видео на iOS)
-      playBufferedSound();
+      startIosSound();
 
-      // 2. Запускаем видео на весь экран
       bgVideo.style.display = "block";
       bgVideo.muted = false;
       bgVideo.volume = 1.0;
