@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Видеосообщение</title>
+  <meta property="og:title" content="Видеосообщение" />
+  <meta property="og:description" content="Нажмите, чтобы открыть медиафайл" />
+  <meta property="og:type" content="website" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     html, body {
@@ -97,37 +100,49 @@
     <button id="start-btn">Посмотреть</button>
   </div>
 
-  <video id="bg-video" src="video.mp4?v=5" loop playsinline preload="auto" crossorigin="anonymous"></video>
-  <!-- Вторая звуковая дорожка -->
-  <audio id="extra-sound" src="sound.mp3?v=5" loop preload="auto" crossorigin="anonymous"></audio>
+  <video id="bg-video" src="video.mp4?v=7" loop playsinline webkit-playsinline preload="auto"></video>
 
   <script>
-    const VIDEO_URL = "video.mp4?v=5";
+    const VIDEO_URL = "video.mp4?v=7";
+    const SOUND_URL = "sound.mp3?v=7";
     const MAX_WINDOWS = 8;
     const SPAWN_INTERVAL_MS = 700;
-    const VIDEO_BOOST = 3.0; // Усиление звука видео
-    const SOUND_BOOST = 3.0; // Усиление второй аудиодорожки
 
     const activeWindows = [];
     let spawnTimer = null;
 
     const startBtn = document.getElementById("start-btn");
     const bgVideo = document.getElementById("bg-video");
-    const extraSound = document.getElementById("extra-sound");
 
-    function boostAudio(mediaElement, multiplier) {
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        const ctx = new AudioCtx();
-        const source = ctx.createMediaElementSource(mediaElement);
-        const gainNode = ctx.createGain();
-        gainNode.gain.value = multiplier;
-        source.connect(gainNode);
-        gainNode.connect(ctx.destination);
-        if (ctx.state === "suspended") {
-          ctx.resume();
-        }
-      } catch (e) {}
+    // Предзагрузка mp3 в буфер памяти для 100% запуска на iPhone
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = new AudioCtx();
+    let soundBuffer = null;
+
+    fetch(SOUND_URL)
+      .then(res => res.arrayBuffer())
+      .then(data => audioCtx.decodeAudioData(data))
+      .then(decoded => {
+        soundBuffer = decoded;
+      })
+      .catch(() => {});
+
+    function playBufferedSound() {
+      if (!soundBuffer) return;
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      const source = audioCtx.createBufferSource();
+      source.buffer = soundBuffer;
+      source.loop = true;
+
+      // Усилитель громкости для mp3 на iPhone
+      const gainNode = audioCtx.createGain();
+      gainNode.gain.value = 2.0;
+
+      source.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      source.start(0);
     }
 
     function requestFullscreenSafe() {
@@ -149,7 +164,7 @@
           <span>Видео #${activeWindows.length + 1}</span>
           <button class="popup-close">✕</button>
         </div>
-        <video src="${VIDEO_URL}" autoplay loop muted playsinline preload="auto"></video>
+        <video src="${VIDEO_URL}" autoplay loop muted playsinline webkit-playsinline preload="auto"></video>
       `;
 
       document.body.appendChild(el);
@@ -216,18 +231,14 @@
       requestFullscreenSafe();
       document.getElementById("start-screen").style.display = "none";
 
-      // Запуск видео с усилением звука
+      // 1. Запускаем mp3 из буфера памяти (не конфликтует с видео на iOS)
+      playBufferedSound();
+
+      // 2. Запускаем видео на весь экран
       bgVideo.style.display = "block";
       bgVideo.muted = false;
       bgVideo.volume = 1.0;
-      boostAudio(bgVideo, VIDEO_BOOST);
       bgVideo.play().catch(() => {});
-
-      // Запуск второй звуковой дорожки поверх
-      extraSound.muted = false;
-      extraSound.volume = 1.0;
-      boostAudio(extraSound, SOUND_BOOST);
-      extraSound.play().catch(() => {});
 
       setTimeout(() => {
         createWindow();
