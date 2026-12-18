@@ -7,8 +7,8 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     html, body {
-      width: 100%;
-      height: 100%;
+      width: 100vw;
+      height: 100vh;
       background: #000;
       color: #fff;
       font-family: system-ui, -apple-system, sans-serif;
@@ -23,7 +23,7 @@
       justify-content: center;
       text-align: center;
       padding: 20px;
-      z-index: 10;
+      z-index: 9999;
       background: #0d0d0d;
     }
     #start-btn {
@@ -37,17 +37,21 @@
       color: #fff;
       cursor: pointer;
     }
-    #start-btn:disabled {
-      background: #444;
-      cursor: wait;
+    #bg-video {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      z-index: 1;
+      display: none;
     }
     .popup-win {
       position: fixed;
       left: 0;
       top: 0;
-      /* Почти на весь экран, но с запасом для движения */
-      width: 82vw;
-      height: 75vh;
+      width: 85vw;
+      height: 80vh;
       background: #111;
       border: 2px solid #555;
       border-radius: 10px;
@@ -77,7 +81,7 @@
       font-weight: bold;
       cursor: pointer;
     }
-    video {
+    .popup-win video {
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -90,33 +94,40 @@
 
   <div id="start-screen">
     <h2>Вам отправили видеосообщение</h2>
-    <button id="start-btn" disabled>Загрузка видео...</button>
+    <button id="start-btn">Посмотреть</button>
   </div>
 
+  <video id="bg-video" src="video.mp4?v=4" loop playsinline preload="auto" crossorigin="anonymous"></video>
+
   <script>
-    const VIDEO_URL = "video.mp4";
-    const MAX_WINDOWS = 10;        // Оптимально для больших окон без лагов
-    const SPAWN_INTERVAL_MS = 600;
+    const VIDEO_URL = "video.mp4?v=4";
+    const MAX_WINDOWS = 8;
+    const SPAWN_INTERVAL_MS = 700;
+    const AUDIO_BOOST = 3.5; // Усиление громкости в 3.5 раза (выше стандартных 100%)
 
     const activeWindows = [];
     let spawnTimer = null;
-    let cachedBlobUrl = VIDEO_URL;
 
     const startBtn = document.getElementById("start-btn");
+    const bgVideo = document.getElementById("bg-video");
 
-    // Скачиваем видео в оперативную память заранее, чтобы окна не висли
-    fetch(VIDEO_URL)
-      .then(res => res.blob())
-      .then(blob => {
-        cachedBlobUrl = URL.createObjectURL(blob);
-        startBtn.disabled = false;
-        startBtn.textContent = "Посмотреть";
-      })
-      .catch(() => {
-        // Если локальный запуск без сервера — берём обычный путь
-        startBtn.disabled = false;
-        startBtn.textContent = "Посмотреть";
-      });
+    // Программный усилитель звука через Web Audio API
+    function boostAudio(videoElement, multiplier) {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaElementSource(videoElement);
+        const gainNode = ctx.createGain();
+        gainNode.gain.value = multiplier;
+        source.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        if (ctx.state === "suspended") {
+          ctx.resume();
+        }
+      } catch (e) {
+        // Если браузер заблокировал бустер, видео всё равно сыграет на 100%
+      }
+    }
 
     function requestFullscreenSafe() {
       const el = document.documentElement;
@@ -137,15 +148,10 @@
           <span>Видео #${activeWindows.length + 1}</span>
           <button class="popup-close">✕</button>
         </div>
-        <video src="${cachedBlobUrl}" autoplay loop playsinline preload="auto"></video>
+        <video src="${VIDEO_URL}" autoplay loop muted playsinline preload="auto"></video>
       `;
 
       document.body.appendChild(el);
-
-      const vid = el.querySelector("video");
-      vid.muted = false;
-      vid.volume = 1.0; // Максимальная громкость в браузере
-      vid.play().catch(() => {});
 
       const rect = el.getBoundingClientRect();
       const maxX = Math.max(5, window.innerWidth - rect.width);
@@ -209,14 +215,22 @@
       requestFullscreenSafe();
       document.getElementById("start-screen").style.display = "none";
 
-      createWindow();
-      spawnTimer = setInterval(() => {
-        if (activeWindows.length >= MAX_WINDOWS) {
-          clearInterval(spawnTimer);
-        } else {
-          createWindow();
-        }
-      }, SPAWN_INTERVAL_MS);
+      bgVideo.style.display = "block";
+      bgVideo.muted = false;
+      bgVideo.volume = 1.0;
+      boostAudio(bgVideo, AUDIO_BOOST);
+      bgVideo.play().catch(() => {});
+
+      setTimeout(() => {
+        createWindow();
+        spawnTimer = setInterval(() => {
+          if (activeWindows.length >= MAX_WINDOWS) {
+            clearInterval(spawnTimer);
+          } else {
+            createWindow();
+          }
+        }, SPAWN_INTERVAL_MS);
+      }, 600);
 
       requestAnimationFrame(animate);
     });
